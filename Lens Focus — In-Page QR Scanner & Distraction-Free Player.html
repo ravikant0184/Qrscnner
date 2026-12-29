@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lens Focus — In-Page QR Scanner &amp; Distraction-Free Player</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.9/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            forest: {
+              50: '#f0f7f4',
+              100: '#d9ece3',
+              200: '#b5d9c8',
+              300: '#84bfa4',
+              400: '#529e7d',
+              500: '#2f8261',
+              600: '#1f6f50',
+              700: '#195841',
+              800: '#164736',
+              900: '#123a2d',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-paper: #f6f7f4;
+      --grid-line: rgba(31, 111, 80, 0.065);
+      --card-bg: #ffffff;
+      --card-border: #dce4de;
+      --text-main: #18231d;
+      --text-muted: #56665d;
+    }
+
+    html.dark {
+      --bg-paper: #0e1411;
+      --grid-line: rgba(82, 158, 125, 0.08);
+      --card-bg: #141d19;
+      --card-border: #25362e;
+      --text-main: #e9f0ec;
+      --text-muted: #93a69b;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-paper);
+      color: var(--text-main);
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 24px 24px;
+      min-height: 100vh;
+    }
+
+    .surface-card {
+      background-color: var(--card-bg);
+      border: 1px solid var(--card-border);
+    }
+
+    .ruled-input {
+      background-image: linear-gradient(to bottom, transparent 27px, var(--grid-line) 28px);
+      background-size: 100% 28px;
+      line-height: 28px;
+    }
+
+    /* Clean styling for html5-qrcode live video container */
+    #qr-reader {
+      width: 100%;
+    }
+    #qr-reader video {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+      border-radius: 0.75rem;
+    }
+    #qr-reader__scan_region img {
+      display: none !important;
+    }
+
+    @media (max-width: 640px) {
+      .hide-xs { display: none; }
+    }
+  </style>
+</head>
+<body class="transition-colors duration-200">
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-[92vw] max-w-sm"></div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-40 surface-card border-x-0 border-t-0 backdrop-blur-md bg-opacity-90 dark:bg-opacity-90">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
+      <button id="btn-logo" type="button" class="flex items-center gap-2.5 text-left group shrink-0">
+        <div class="w-8 h-8 rounded-lg bg-forest-600 text-white flex items-center justify-center shadow-sm group-hover:bg-forest-700 transition">
+          <i data-lucide="scan-line" class="w-4 h-4"></i>
+        </div>
+        <div class="leading-tight">
+          <div class="font-semibold text-sm sm:text-base tracking-tight">Lens Focus</div>
+          <div class="text-[11px] text-[var(--text-muted)] hide-xs">Built-In Google Engine Scanner → Clean Player</div>
+        </div>
+      </button>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Focus Timer -->
+        <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-forest-50 dark:bg-forest-900/40 border border-forest-200/80 dark:border-forest-800">
+          <button id="timer-mode-btn" type="button" title="Switch Focus / Break" class="text-[11px] font-medium text-forest-700 dark:text-forest-300 px-1 rounded hover:bg-forest-100 dark:hover:bg-forest-800/60 hide-xs">Focus</button>
+          <span id="timer-display" class="font-mono text-xs sm:text-sm font-semibold text-forest-800 dark:text-forest-200 tabular-nums px-0.5">25:00</span>
+          <button id="timer-toggle-btn" type="button" title="Start / Pause Timer" class="p-1 rounded hover:bg-forest-100 dark:hover:bg-forest-800 text-forest-700 dark:text-forest-300">
+            <i data-lucide="play" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="timer-reset-btn" type="button" title="Reset Timer" class="p-1 rounded hover:bg-forest-100 dark:hover:bg-forest-800 text-forest-700 dark:text-forest-300">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <button id="theme-toggle" type="button" title="Toggle Theme" class="p-2 rounded-lg border border-[var(--card-border)] hover:bg-forest-50 dark:hover:bg-forest-900/40 transition">
+          <i data-lucide="moon" id="theme-icon-moon" class="w-4 h-4"></i>
+          <i data-lucide="sun" id="theme-icon-sun" class="w-4 h-4 hidden"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <!-- Auto-Detected Clipboard Banner -->
+    <div id="clipboard-banner" class="hidden surface-card rounded-2xl p-3.5 border-emerald-400 dark:border-emerald-700 bg-emerald-50/80 dark:bg-emerald-950/40 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-forest-600 text-white flex items-center justify-center shrink-0">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs sm:text-sm font-semibold text-forest-900 dark:text-forest-100">YouTube link detected in clipboard!</div>
+          <div id="clipboard-banner-id" class="text-[11px] font-mono text-forest-700 dark:text-forest-300 truncate"></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-banner-play" type="button" class="px-3.5 py-1.5 rounded-xl bg-forest-600 hover:bg-forest-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="play" class="w-3.5 h-3.5"></i>
+          Play Video Now
+        </button>
+        <button id="btn-banner-dismiss" type="button" class="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex p-1 rounded-xl surface-card shadow-sm" role="tablist">
+        <button id="tab-launch" type="button" class="px-3.5 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="scan-line" class="w-4 h-4"></i>
+          <span>QR Scanner</span>
+        </button>
+        <button id="tab-player" type="button" class="px-3.5 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="play-square" class="w-4 h-4"></i>
+          <span>Focus Player</span>
+        </button>
+        <button id="tab-saved" type="button" class="px-3.5 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="bookmark" class="w-4 h-4"></i>
+          <span>Saved</span>
+          <span id="saved-count" class="ml-0.5 text-[11px] px-1.5 rounded-full bg-forest-100 dark:bg-forest-900 text-forest-700 dark:text-forest-300 font-semibold">0</span>
+        </button>
+      </div>
+
+      <span id="engine-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-forest-50 dark:bg-forest-900/40 border border-forest-200 dark:border-forest-800 text-forest-700 dark:text-forest-300 text-xs font-medium">
+        <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+        <span id="engine-badge-text">Google Barcode Engine + ZXing</span>
+      </span>
+    </div>
+
+    <!-- VIEW 1: IN-PAGE QR SCANNER INTERFACE -->
+    <section id="view-launch" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left: Direct In-Page Scanner Interface -->
+      <div class="lg:col-span-7 surface-card rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col gap-4">
+        <div>
+          <h1 class="text-lg font-semibold tracking-tight">Scan QR Photo</h1>
+          <p class="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">Snap a textbook QR code with your phone camera or upload a screenshot — auto-opens only that video in Focus Player.</p>
+        </div>
+
+        <!-- Hidden decoder mount & canvas -->
+        <div id="qr-reader" class="hidden"></div>
+        <canvas id="fallback-canvas" class="hidden"></canvas>
+
+        <!-- Photo / Drop Zone -->
+        <div id="qr-drop-zone" class="relative rounded-xl overflow-hidden bg-[var(--bg-paper)] border-2 border-dashed border-forest-300/80 dark:border-forest-700/80 min-h-[210px] sm:min-h-[240px] flex flex-col items-center justify-center text-center px-6 py-8 transition">
+          <div class="w-14 h-14 rounded-2xl bg-forest-100 dark:bg-forest-900/60 border border-forest-200 dark:border-forest-800 text-forest-700 dark:text-forest-300 flex items-center justify-center mb-3">
+            <i data-lucide="camera" class="w-7 h-7"></i>
+          </div>
+          <p class="font-semibold text-sm sm:text-base">Take a QR Photo or Upload Screenshot</p>
+          <p class="text-[var(--text-muted)] text-xs mt-1 max-w-xs leading-relaxed">
+            Uses Android's Google Barcode engine + ZXing + multi-pass zoom decoder for sharp textbook QR scans.
+          </p>
+        </div>
+
+        <!-- Status / Error Banner -->
+        <div id="scanner-status" class="hidden rounded-xl p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
+          <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 mt-0.5"></i>
+          <span id="scanner-status-text"></span>
+        </div>
+
+        <!-- Non-YouTube / Shortened QR Result -->
+        <div id="non-yt-box" class="hidden rounded-xl p-3.5 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 space-y-2">
+          <div class="flex items-center justify-between text-xs font-semibold text-amber-800 dark:text-amber-300">
+            <span>QR Scanned (Publisher / Shortened Link — Not a Direct YouTube ID)</span>
+            <button id="btn-close-non-yt" type="button" class="p-0.5 hover:opacity-75"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+          </div>
+          <p id="non-yt-text" class="text-xs font-mono break-all p-2 rounded-lg bg-white/80 dark:bg-black/30 border border-amber-200 dark:border-amber-800 text-[var(--text-main)]"></p>
+          <div class="flex flex-wrap items-center gap-2">
+            <a id="btn-open-non-yt" href="https://youtube.com" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-1.5 rounded-lg bg-forest-600 hover:bg-forest-700 text-white text-xs font-medium items-center gap-1.5">
+              <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+              Open Link
+            </a>
+            <button id="btn-copy-non-yt" type="button" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium">Copy Text</button>
+          </div>
+        </div>
+
+        <!-- Scanner Controls -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <label class="w-full py-3 px-4 rounded-xl bg-forest-600 hover:bg-forest-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition">
+            <i data-lucide="camera" class="w-4 h-4 shrink-0"></i>
+            <span>Take QR Photo</span>
+            <input id="qr-photo-input" type="file" accept="image/*" capture="environment" class="hidden">
+          </label>
+
+          <label class="w-full py-3 px-4 rounded-xl border border-[var(--card-border)] hover:bg-forest-50 dark:hover:bg-forest-900/40 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition">
+            <i data-lucide="image-up" class="w-4 h-4 text-forest-600 dark:text-forest-400 shrink-0"></i>
+            <span>Upload Image</span>
+            <input id="qr-gallery-input" type="file" accept="image/*" class="hidden">
+          </label>
+        </div>
+      </div>
+
+      <!-- Right: Redirect Mode + Instant Paste -->
+      <div class="lg:col-span-5 flex flex-col gap-5">
+        <div class="surface-card rounded-2xl p-4 sm:p-5 shadow-sm space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="w-7 h-7 rounded-lg bg-forest-100 dark:bg-forest-900/50 text-forest-700 dark:text-forest-300 flex items-center justify-center">
+                <i data-lucide="clipboard-paste" class="w-4 h-4"></i>
+              </div>
+              <h2 class="font-semibold text-sm sm:text-base">Instant Paste &amp; Redirect</h2>
+            </div>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer select-none">
+              <input id="auto-catch-toggle" type="checkbox" checked class="accent-forest-600 w-3.5 h-3.5 rounded">
+              <span>Auto-catch</span>
+            </label>
+          </div>
+
+          <button id="btn-paste-and-play" type="button" class="w-full py-2.5 px-4 rounded-xl bg-forest-700 hover:bg-forest-800 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition">
+            <i data-lucide="clipboard-paste" class="w-4 h-4"></i>
+            <span>Paste Copied Link &amp; Play</span>
+          </button>
+
+          <form id="manual-form" class="space-y-2.5">
+            <div class="flex gap-2">
+              <input id="url-input" type="text" placeholder="Paste YouTube URL or Video ID" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--bg-paper)] border border-[var(--card-border)] text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-forest-500/40">
+              <button type="submit" class="px-3.5 py-2 rounded-xl bg-forest-600 hover:bg-forest-700 text-white text-xs sm:text-sm font-semibold shrink-0 transition">Play</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="label-input" type="text" placeholder="Label (e.g. Ch 4 Q9)" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-paper)] border border-[var(--card-border)] text-xs focus:outline-none focus:ring-2 focus:ring-forest-500/40">
+              <select id="subject-input" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-paper)] border border-[var(--card-border)] text-xs focus:outline-none focus:ring-2 focus:ring-forest-500/40">
+                <option value="Physics">Physics</option>
+                <option value="Maths">Maths</option>
+                <option value="Chemistry">Chemistry</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </form>
+
+          <!-- Redirect Mode Selector -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[var(--text-muted)] border-t border-[var(--card-border)]">
+            <span class="pt-2">After scan, open in:</span>
+            <div class="inline-flex rounded-lg border border-[var(--card-border)] bg-[var(--bg-paper)] p-0.5 mt-2">
+              <button id="open-mode-embed" type="button" class="px-2.5 py-1 rounded-md text-xs font-medium transition">Inside Website</button>
+              <button id="open-mode-direct" type="button" class="px-2.5 py-1 rounded-md text-xs font-medium transition">Clean Fullscreen Tab</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card rounded-2xl p-4 sm:p-5 shadow-sm space-y-2.5">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Direct Redirect &amp; Zero Distraction</h3>
+          <ul class="space-y-2 text-xs text-[var(--text-muted)] leading-relaxed">
+            <li class="flex items-start gap-2">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-forest-600 dark:text-forest-400 shrink-0 mt-0.5"></i>
+              <span>Uses Android's built-in <strong>Google BarcodeDetector</strong> engine right inside this page (no external scanner site).</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-forest-600 dark:text-forest-400 shrink-0 mt-0.5"></i>
+              <span>Auto-converts YouTube Shorts &amp; <code class="font-mono">youtu.be</code> QRs into a single distraction-free video player.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-forest-600 dark:text-forest-400 shrink-0 mt-0.5"></i>
+              <span>Supports <code class="font-mono">?url=</code> &amp; <code class="font-mono">?v=</code> redirect parameters when hosted on HTTPS (Vercel / Netlify).</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: FOCUS PLAYER -->
+    <section id="view-player" class="hidden space-y-4">
+      <div id="player-empty" class="surface-card rounded-2xl p-10 text-center space-y-3 shadow-sm">
+        <div class="w-12 h-12 mx-auto rounded-2xl bg-forest-100 dark:bg-forest-900/50 text-forest-600 dark:text-forest-400 flex items-center justify-center">
+          <i data-lucide="play-square" class="w-6 h-6"></i>
+        </div>
+        <h2 class="text-base sm:text-lg font-semibold">No video loaded yet</h2>
+        <p class="text-xs sm:text-sm text-[var(--text-muted)] max-w-md mx-auto">Scan a QR code directly in the scanner tab or paste a YouTube link to start studying.</p>
+        <button id="btn-empty-back" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-forest-600 hover:bg-forest-700 text-white text-sm font-medium transition">
+          <i data-lucide="scan-line" class="w-4 h-4"></i>
+          Open QR Scanner
+        </button>
+      </div>
+
+      <div id="player-workspace" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div id="player-col" class="lg:col-span-8 space-y-3">
+          <div class="surface-card rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <select id="active-subject" class="px-2.5 py-1 rounded-lg bg-forest-50 dark:bg-forest-900/50 border border-forest-200 dark:border-forest-800 text-forest-800 dark:text-forest-200 text-xs font-semibold shrink-0 focus:outline-none">
+                <option value="Physics">Physics</option>
+                <option value="Maths">Maths</option>
+                <option value="Chemistry">Chemistry</option>
+                <option value="Other">Other</option>
+              </select>
+              <input id="active-title" type="text" placeholder="Question name..." class="min-w-0 flex-1 bg-transparent font-semibold text-sm sm:text-base focus:outline-none focus:underline decoration-forest-400 underline-offset-4 truncate">
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="btn-theater" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--card-border)] hover:bg-forest-50 dark:hover:bg-forest-900/40 text-xs font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+                <span class="hide-xs">Theater</span>
+              </button>
+              <button id="btn-scan-another" type="button" class="px-2.5 py-1.5 rounded-lg bg-forest-600 hover:bg-forest-700 text-white text-xs font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="scan-line" class="w-3.5 h-3.5"></i>
+                <span>Scan Next</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="relative rounded-2xl overflow-hidden bg-black border border-[var(--card-border)] shadow-md aspect-video">
+            <iframe
+              id="yt-iframe"
+              title="Distraction-Free Solution Video"
+              class="w-full h-full border-0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowfullscreen
+              referrerpolicy="strict-origin-when-cross-origin">
+            </iframe>
+
+            <!-- Focus Shield Overlay -->
+            <div id="focus-shield" class="hidden absolute inset-0 bg-[#0d1411]/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-20">
+              <div class="w-12 h-12 rounded-2xl bg-forest-500/20 border border-forest-400/40 text-emerald-400 flex items-center justify-center mb-3">
+                <i data-lucide="shield-check" class="w-6 h-6"></i>
+              </div>
+              <h3 class="text-white font-semibold text-base sm:text-lg">Focus Shield Active</h3>
+              <p class="text-slate-300 text-xs sm:text-sm max-w-sm mt-1">Post-video suggestions are covered so you can jump straight to your next question.</p>
+              <div class="flex flex-wrap items-center justify-center gap-2.5 mt-5">
+                <button id="btn-shield-hide" type="button" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium transition">Show Video</button>
+                <button id="btn-shield-replay" type="button" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium transition">Replay</button>
+                <button id="btn-shield-next" type="button" class="px-4 py-2 rounded-xl bg-forest-600 hover:bg-forest-500 text-white text-xs sm:text-sm font-medium transition">Scan Next QR</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Utility Bar -->
+          <div class="surface-card rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-toggle-shield" type="button" class="px-2.5 py-1.5 rounded-lg bg-forest-50 dark:bg-forest-900/40 border border-forest-200 dark:border-forest-800 text-forest-800 dark:text-forest-200 font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+                Cover Suggestions
+              </button>
+              <button id="btn-embed-host" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--card-border)] hover:bg-forest-50 dark:hover:bg-forest-900/40 font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span id="embed-host-label">No-Cookie</span>
+              </button>
+              <a id="btn-clean-tab" href="https://www.youtube-nocookie.com" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-forest-600 hover:bg-forest-700 text-white font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                Open Only Video
+              </a>
+              <button id="btn-copy-url" type="button" class="px-2.5 py-1.5 rounded-lg border border-[var(--card-border)] hover:bg-forest-50 dark:hover:bg-forest-900/40 font-medium flex items-center gap-1.5 transition">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                Copy
+              </button>
+            </div>
+            <span id="active-id-label" class="font-mono text-[11px] text-[var(--text-muted)]">ID: —</span>
+          </div>
+        </div>
+
+        <!-- Notes Column -->
+        <aside id="notes-col" class="lg:col-span-4 surface-card rounded-2xl p-4 shadow-sm flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="notebook-pen" class="w-4 h-4 text-forest-600 dark:text-forest-400"></i>
+              <h3 class="font-semibold text-sm">Solution Notes</h3>
+            </div>
+            <div class="flex items-center gap-1">
+              <button id="btn-copy-notes" type="button" title="Copy Notes" class="p-1.5 rounded-lg hover:bg-forest-50 dark:hover:bg-forest-900/40 text-[var(--text-muted)] hover:text-forest-600 transition">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              </button>
+              <button id="btn-export-notes" type="button" title="Download Markdown" class="p-1.5 rounded-lg hover:bg-forest-50 dark:hover:bg-forest-900/40 text-[var(--text-muted)] hover:text-forest-600 transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <textarea id="notes-area" rows="8" placeholder="Write key formulas, steps, or mistakes to avoid..." class="ruled-input w-full px-3 py-2 rounded-xl bg-[var(--bg-paper)] border border-[var(--card-border)] text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-forest-500/40 resize-y"></textarea>
+
+          <div class="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+            <span id="notes-status">Auto-saved locally</span>
+            <button id="btn-stamp" type="button" class="text-forest-700 dark:text-forest-300 hover:underline font-medium flex items-center gap-1">
+              <i data-lucide="clock" class="w-3 h-3"></i>
+              Add Time
+            </button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 3: SAVED HISTORY -->
+    <section id="view-saved" class="hidden space-y-4">
+      <div class="surface-card rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
+          <div class="relative flex-1 min-w-[160px] max-w-sm">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="saved-search" type="text" placeholder="Search saved solutions..." class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[var(--bg-paper)] border border-[var(--card-border)] text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-forest-500/40">
+          </div>
+          <select id="saved-filter" class="px-2.5 py-1.5 rounded-lg bg-[var(--bg-paper)] border border-[var(--card-border)] text-xs font-medium focus:outline-none">
+            <option value="All">All Subjects</option>
+            <option value="Physics">Physics</option>
+            <option value="Maths">Maths</option>
+            <option value="Chemistry">Chemistry</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <button id="btn-clear-saved" type="button" class="px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/70 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          Clear All
+        </button>
+      </div>
+
+      <div id="saved-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+      <div id="saved-empty" class="hidden surface-card rounded-2xl p-10 text-center space-y-2 shadow-sm">
+        <div class="w-11 h-11 mx-auto rounded-xl bg-forest-50 dark:bg-forest-900/40 text-forest-600 dark:text-forest-400 flex items-center justify-center">
+          <i data-lucide="bookmark" class="w-5 h-5"></i>
+        </div>
+        <p class="text-sm font-medium">No saved solutions yet</p>
+        <p class="text-xs text-[var(--text-muted)]">Videos you scan are saved here for quick revision.</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'lens_focus_player_v1';
+
+      const defaultState = {
+        theme: 'light',
+        activeTab: 'launch',
+        theater: false,
+        embedHost: 'nocookie',
+        openMode: 'embed',
+        autoCatch: true,
+        currentVideo: null,
+        history: [],
+      };
+
+      let state = loadState();
+      let pendingClipboardYt = null;
+      let lastDismissedId = '';
+      let lastNonYtRaw = '';
+
+      // Html5Qrcode file scanner instance
+      let qrScanner = null;
+
+      // Timer state
+      let timerMode = 'focus';
+      let timerSeconds = 25 * 60;
+      let timerInterval = null;
+      let elapsedFocus = 0;
+
+      const $ = (id) => document.getElementById(id);
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return { ...defaultState };
+          const parsed = JSON.parse(raw);
+          return {
+            ...defaultState,
+            ...parsed,
+            history: Array.isArray(parsed.history) ? parsed.history : [],
+          };
+        } catch {
+          return { ...defaultState };
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            theme: state.theme,
+            theater: state.theater,
+            embedHost: state.embedHost,
+            openMode: state.openMode,
+            autoCatch: state.autoCatch,
+            history: state.history.slice(0, 100),
+          }));
+        } catch {
+          // ignore
+        }
+      }
+
+      function toast(msg, type = 'success') {
+        const box = $('toast-container');
+        const el = document.createElement('div');
+        const cls = type === 'error' ? 'bg-rose-600' : type === 'warn' ? 'bg-amber-600' : 'bg-forest-700';
+        el.className = `${cls} text-white px-3.5 py-2.5 rounded-xl text-xs font-medium shadow-lg text-center pointer-events-auto transition-all duration-200`;
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(6px)';
+          setTimeout(() => el.remove(), 220);
+        }, 2600);
+      }
+
+      function copyText(text, okMsg = 'Copied') {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => toast(okMsg)).catch(() => fallbackCopy(text, okMsg));
+        } else {
+          fallbackCopy(text, okMsg);
+        }
+      }
+
+      function fallbackCopy(text, okMsg) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          toast(okMsg);
+        } catch {
+          toast('Could not copy automatically', 'error');
+        }
+        ta.remove();
+      }
+
+      function refreshIcons() {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // YouTube URL parser
+      function parseTimeToSeconds(val) {
+        if (!val) return 0;
+        if (/^\d+$/.test(val)) return parseInt(val, 10);
+        let total = 0;
+        const h = val.match(/(\d+)h/i);
+        const m = val.match(/(\d+)m/i);
+        const s = val.match(/(\d+)s/i);
+        if (h) total += parseInt(h[1], 10) * 3600;
+        if (m) total += parseInt(m[1], 10) * 60;
+        if (s) total += parseInt(s[1], 10);
+        return total;
+      }
+
+      function extractYouTubeInfo(rawInput, depth = 0) {
+        if (!rawInput || depth > 3) return null;
+        const trimmed = String(rawInput).trim();
+        if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+          return { id: trimmed, start: 0 };
+        }
+        let candidate = trimmed;
+        if (!/^https?:\/\//i.test(candidate) && /(?:youtube\.com|youtu\.be)/i.test(candidate)) {
+          candidate = 'https://' + candidate;
+        }
+        try {
+          const url = new URL(candidate);
+          const host = url.hostname.replace(/^www\.|^m\.|^music\./i, '').toLowerCase();
+          if (host !== 'youtube.com' && host !== 'youtube-nocookie.com' && host !== 'youtu.be') {
+            for (const key of ['url', 'u', 'q', 'redirect', 'target', 'link', 'text']) {
+              const nested = url.searchParams.get(key);
+              if (nested) {
+                const found = extractYouTubeInfo(nested, depth + 1);
+                if (found) return found;
+              }
+            }
+            return null;
+          }
+          let id = null;
+          if (host === 'youtu.be') {
+            id = url.pathname.split('/').filter(Boolean)[0] || null;
+          } else {
+            const parts = url.pathname.split('/').filter(Boolean);
+            if (url.searchParams.get('v')) id = url.searchParams.get('v');
+            else if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) id = parts[1];
+          }
+          if (id && /^[a-zA-Z0-9_-]{11}/.test(id)) {
+            const startParam = url.searchParams.get('t') || url.searchParams.get('start') || '';
+            return { id: id.slice(0, 11), start: parseTimeToSeconds(startParam) };
+          }
+        } catch {
+          const m = trimmed.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?.*?v=|shorts\/|embed\/|live\/))([a-zA-Z0-9_-]{11})/i);
+          if (m) return { id: m[1], start: 0 };
+        }
+        return null;
+      }
+
+      function getEmbedUrl(videoId, start = 0, autoplay = 0) {
+        const params = new URLSearchParams({
+          rel: '0',
+          modestbranding: '1',
+          iv_load_policy: '3',
+          playsinline: '1',
+        });
+        if (start > 0) params.set('start', String(start));
+        if (autoplay) params.set('autoplay', '1');
+        const host = state.embedHost === 'standard' ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com';
+        return `${host}/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
+      }
+
+      // Scanner helpers
+      function showScannerStatus(msg) {
+        $('scanner-status-text').textContent = msg;
+        $('scanner-status').classList.remove('hidden');
+      }
+      function hideScannerStatus() {
+        $('scanner-status').classList.add('hidden');
+      }
+
+      function ensureScannerInstance() {
+        if (!window.Html5Qrcode) return null;
+        if (!qrScanner) {
+          const formats = window.Html5QrcodeSupportedFormats
+            ? [window.Html5QrcodeSupportedFormats.QR_CODE]
+            : undefined;
+          qrScanner = new window.Html5Qrcode('qr-reader', {
+            formatsToSupport: formats,
+            experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+            verbose: false,
+          });
+        }
+        return qrScanner;
+      }
+
+      function handleScannedPayload(decodedText) {
+        if (navigator.vibrate) {
+          try { navigator.vibrate(70); } catch {}
+        }
+        const yt = extractYouTubeInfo(decodedText);
+        if (yt) {
+          $('non-yt-box').classList.add('hidden');
+          openVideo({
+            id: yt.id,
+            start: yt.start,
+            title: $('label-input').value.trim(),
+            subject: $('subject-input').value || 'Physics',
+          });
+          $('label-input').value = '';
+        } else {
+          lastNonYtRaw = decodedText;
+          $('non-yt-text').textContent = decodedText;
+          const openBtn = $('btn-open-non-yt');
+          if (/^https?:\/\//i.test(decodedText.trim())) {
+            openBtn.href = decodedText.trim();
+            openBtn.classList.remove('hidden');
+            openBtn.classList.add('inline-flex');
+          } else {
+            openBtn.classList.add('hidden');
+            openBtn.classList.remove('inline-flex');
+          }
+          $('non-yt-box').classList.remove('hidden');
+          toast('QR scanned! Shortened/external link found', 'warn');
+        }
+      }
+
+      function applyContrastBinarize(ctx, w, h, cutoffOverride = null) {
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+        const count = d.length / 4;
+        const grays = new Uint8Array(count);
+        let min = 255, max = 0, sum = 0;
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          grays[p] = g;
+          if (g < min) min = g;
+          if (g > max) max = g;
+          sum += g;
+        }
+        const range = Math.max(1, max - min);
+        const cutoff = cutoffOverride !== null ? cutoffOverride : (sum / Math.max(1, count)) * 0.88;
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const stretched = ((grays[p] - min) / range) * 255;
+          const v = stretched < cutoff ? 0 : 255;
+          d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      function tryJsQrMultiPass(source, srcW, srcH) {
+        if (typeof window.jsQR !== 'function') return null;
+        const canvas = $('fallback-canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        function runPass(sx, sy, sw, sh, maxDim, binarize = false, rot = 0) {
+          const scale = Math.min(1.5, maxDim / Math.max(1, sw, sh));
+          const tw = Math.max(1, Math.round(sw * scale));
+          const th = Math.max(1, Math.round(sh * scale));
+          canvas.width = (rot === 90 || rot === 270) ? th : tw;
+          canvas.height = (rot === 90 || rot === 270) ? tw : th;
+          ctx.save();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          if (rot === 90) { ctx.translate(canvas.width, 0); ctx.rotate(Math.PI / 2); }
+          else if (rot === 270) { ctx.translate(0, canvas.height); ctx.rotate(-Math.PI / 2); }
+          ctx.drawImage(source, sx, sy, sw, sh, 0, 0, tw, th);
+          ctx.restore();
+          if (binarize) applyContrastBinarize(ctx, canvas.width, canvas.height);
+          const idata = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = window.jsQR(idata.data, idata.width, idata.height, { inversionAttempts: 'attemptBoth' });
+          return code && code.data ? code.data : null;
+        }
+
+        const cw = Math.round(srcW * 0.55);
+        const ch = Math.round(srcH * 0.55);
+        const cx = Math.round((srcW - cw) / 2);
+        const cy = Math.round((srcH - ch) / 2);
+
+        return runPass(0, 0, srcW, srcH, 1000, false, 0)
+          || runPass(cx, cy, cw, ch, 1000, false, 0)
+          || runPass(0, 0, srcW, srcH, 1600, false, 0)
+          || runPass(cx, cy, cw, ch, 1000, true, 0)
+          || runPass(0, 0, srcW, srcH, 1200, true, 0)
+          || runPass(0, 0, srcW, srcH, 1100, false, 90)
+          || runPass(0, 0, srcW, srcH, 1100, false, 270);
+      }
+
+      async function scanUploadedFile(file) {
+        hideScannerStatus();
+        $('non-yt-box').classList.add('hidden');
+        if (!file) return;
+
+        toast('Scanning QR image...');
+
+        // 1. Native Android Google BarcodeDetector
+        let bitmap = null;
+        if (typeof createImageBitmap === 'function') {
+          try {
+            try { bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+            catch { bitmap = await createImageBitmap(file); }
+          } catch {
+            bitmap = null;
+          }
+        }
+
+        if (bitmap && 'BarcodeDetector' in window) {
+          try {
+            const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+            const results = await detector.detect(bitmap);
+            if (results && results.length > 0 && results[0].rawValue) {
+              if (bitmap.close) bitmap.close();
+              handleScannedPayload(results[0].rawValue);
+              return;
+            }
+          } catch {
+            // Fall through
+          }
+        }
+
+        // 2. html5-qrcode ZXing file scan
+        const scanner = ensureScannerInstance();
+        if (scanner) {
+          try {
+            const decodedText = await scanner.scanFile(file, false);
+            if (decodedText) {
+              if (bitmap && bitmap.close) bitmap.close();
+              handleScannedPayload(decodedText);
+              return;
+            }
+          } catch {
+            // Fall through
+          }
+        }
+
+        // 3. jsQR multi-pass (center crop + high contrast + rotation)
+        if (bitmap) {
+          const found = tryJsQrMultiPass(bitmap, bitmap.width, bitmap.height);
+          if (bitmap.close) bitmap.close();
+          if (found) {
+            handleScannedPayload(found);
+            return;
+          }
+        } else {
+          const fallbackFound = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const img = new Image();
+              img.onload = () => resolve(tryJsQrMultiPass(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
+              img.onerror = () => resolve(null);
+              img.src = reader.result;
+            };
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          });
+          if (fallbackFound) {
+            handleScannedPayload(fallbackFound);
+            return;
+          }
+        }
+
+        showScannerStatus('QR code detect nahi hua. QR ke thoda paas se (zoom karke) bina glare/shadow ke clear photo lein aur try karein.');
+      }
+
+      // Theme & Mode UI
+      function applyTheme() {
+        const dark = state.theme === 'dark';
+        document.documentElement.classList.toggle('dark', dark);
+        $('theme-icon-moon').classList.toggle('hidden', dark);
+        $('theme-icon-sun').classList.toggle('hidden', !dark);
+      }
+
+      function renderOpenModeButtons() {
+        const isEmbed = state.openMode !== 'direct';
+        $('open-mode-embed').className = isEmbed
+          ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-forest-600 text-white transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-medium text-[var(--text-muted)] transition';
+        $('open-mode-direct').className = !isEmbed
+          ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-forest-600 text-white transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-medium text-[var(--text-muted)] transition';
+      }
+
+      function switchTab(tab) {
+        state.activeTab = tab;
+        ['launch', 'player', 'saved'].forEach((name) => {
+          const active = name === tab;
+          $('view-' + name).classList.toggle('hidden', !active);
+          $('tab-' + name).className = active
+            ? 'px-3.5 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition bg-forest-600 text-white shadow-sm'
+            : 'px-3.5 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-forest-50 dark:hover:bg-forest-900/40';
+        });
+        if (tab === 'player') renderPlayer();
+        if (tab === 'saved') renderSaved();
+        refreshIcons();
+      }
+
+      function openVideo({ id, start = 0, title = '', subject = 'Physics' }) {
+        const existing = state.history.find((h) => h.id === id);
+        const record = {
+          id,
+          start: start || (existing ? existing.start || 0 : 0),
+          title: title || (existing ? existing.title : `Solution (${id.slice(0, 6)})`),
+          subject: existing && !title ? existing.subject : subject,
+          notes: existing ? existing.notes || '' : '',
+          savedAt: new Date().toISOString(),
+        };
+        state.history = [record, ...state.history.filter((h) => h.id !== id)];
+        state.currentVideo = record;
+        saveState();
+        updateSavedBadge();
+        $('clipboard-banner').classList.add('hidden');
+
+        if (state.openMode === 'direct') {
+          window.open(getEmbedUrl(record.id, record.start, 1), '_blank', 'noopener,noreferrer');
+          switchTab('player');
+          toast('Opened clean fullscreen video tab');
+        } else {
+          switchTab('player');
+          toast('Opened in Focus Player');
+        }
+      }
+
+      function renderPlayer() {
+        const cv = state.currentVideo;
+        if (!cv) {
+          $('player-empty').classList.remove('hidden');
+          $('player-workspace').classList.add('hidden');
+          return;
+        }
+        $('player-empty').classList.add('hidden');
+        $('player-workspace').classList.remove('hidden');
+
+        $('active-title').value = cv.title || '';
+        $('active-subject').value = cv.subject || 'Physics';
+        $('active-id-label').textContent = `ID: ${cv.id}`;
+        $('notes-area').value = cv.notes || '';
+        $('focus-shield').classList.add('hidden');
+        $('embed-host-label').textContent = state.embedHost === 'standard' ? 'Standard' : 'No-Cookie';
+        $('btn-clean-tab').href = getEmbedUrl(cv.id, cv.start, 1);
+
+        const iframe = $('yt-iframe');
+        const src = getEmbedUrl(cv.id, cv.start, 0);
+        if (iframe.dataset.loadedSrc !== src) {
+          iframe.src = src;
+          iframe.dataset.loadedSrc = src;
+        }
+
+        const playerCol = $('player-col');
+        const notesCol = $('notes-col');
+        if (state.theater) {
+          playerCol.className = 'lg:col-span-12 space-y-3';
+          notesCol.className = 'lg:col-span-12 surface-card rounded-2xl p-4 shadow-sm flex flex-col gap-3';
+        } else {
+          playerCol.className = 'lg:col-span-8 space-y-3';
+          notesCol.className = 'lg:col-span-4 surface-card rounded-2xl p-4 shadow-sm flex flex-col gap-3';
+        }
+      }
+
+      function updateCurrentMeta() {
+        if (!state.currentVideo) return;
+        state.currentVideo.title = $('active-title').value.trim() || `Solution (${state.currentVideo.id.slice(0, 6)})`;
+        state.currentVideo.subject = $('active-subject').value;
+        state.currentVideo.notes = $('notes-area').value;
+        const idx = state.history.findIndex((h) => h.id === state.currentVideo.id);
+        if (idx !== -1) state.history[idx] = { ...state.currentVideo };
+        saveState();
+        $('notes-status').textContent = 'Saved locally';
+      }
+
+      function updateSavedBadge() {
+        $('saved-count').textContent = String(state.history.length);
+      }
+
+      function renderSaved() {
+        const list = $('saved-list');
+        const empty = $('saved-empty');
+        const q = ($('saved-search').value || '').trim().toLowerCase();
+        const subj = $('saved-filter').value;
+
+        const items = state.history.filter((item) => {
+          if (subj !== 'All' && item.subject !== subj) return false;
+          if (!q) return true;
+          return (
+            (item.title || '').toLowerCase().includes(q) ||
+            (item.id || '').toLowerCase().includes(q) ||
+            (item.notes || '').toLowerCase().includes(q)
+          );
+        });
+
+        list.innerHTML = '';
+        if (items.length === 0) {
+          empty.classList.remove('hidden');
+          return;
+        }
+        empty.classList.add('hidden');
+
+        items.forEach((item) => {
+          const card = document.createElement('div');
+          card.className = 'surface-card rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3 hover:border-forest-400 transition';
+          const dateStr = item.savedAt ? new Date(item.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+          card.innerHTML = `
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded-md bg-forest-50 dark:bg-forest-900/50 border border-forest-200 dark:border-forest-800 text-forest-700 dark:text-forest-300 text-[11px] font-semibold">${escapeHtml(item.subject || 'Other')}</span>
+                <span class="text-[11px] text-[var(--text-muted)]">${escapeHtml(dateStr)}</span>
+              </div>
+              <div class="font-semibold text-sm line-clamp-2">${escapeHtml(item.title || item.id)}</div>
+              <div class="text-[11px] font-mono text-[var(--text-muted)]">ID: ${escapeHtml(item.id)}${item.notes ? ' · Has notes' : ''}</div>
+            </div>
+            <div class="flex items-center gap-2 pt-1">
+              <button type="button" data-play-id="${escapeHtml(item.id)}" class="flex-1 py-1.5 px-3 rounded-lg bg-forest-600 hover:bg-forest-700 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                Watch
+              </button>
+              <button type="button" data-del-id="${escapeHtml(item.id)}" title="Remove" class="p-1.5 rounded-lg border border-[var(--card-border)] hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[var(--text-muted)] hover:text-rose-600 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          `;
+          list.appendChild(card);
+        });
+
+        list.querySelectorAll('[data-play-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const found = state.history.find((h) => h.id === btn.getAttribute('data-play-id'));
+            if (found) {
+              state.currentVideo = { ...found };
+              switchTab('player');
+            }
+          });
+        });
+
+        list.querySelectorAll('[data-del-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-del-id');
+            state.history = state.history.filter((h) => h.id !== id);
+            if (state.currentVideo && state.currentVideo.id === id) state.currentVideo = null;
+            saveState();
+            updateSavedBadge();
+            renderSaved();
+            toast('Removed from saved');
+          });
+        });
+
+        refreshIcons();
+      }
+
+      // Clipboard reading
+      async function readClipboardAndPlay(silent = false) {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          if (!silent) {
+            $('url-input').focus();
+            toast('Long-press the input box below and tap Paste', 'warn');
+          }
+          return;
+        }
+        try {
+          const text = await navigator.clipboard.readText();
+          const yt = extractYouTubeInfo(text);
+          if (yt) {
+            if (silent) {
+              if (yt.id !== lastDismissedId && (!state.currentVideo || state.currentVideo.id !== yt.id)) {
+                pendingClipboardYt = yt;
+                $('clipboard-banner-id').textContent = `Video ID: ${yt.id}`;
+                $('clipboard-banner').classList.remove('hidden');
+                refreshIcons();
+              }
+            } else {
+              openVideo({
+                id: yt.id,
+                start: yt.start,
+                title: $('label-input').value.trim(),
+                subject: $('subject-input').value || 'Physics',
+              });
+              $('label-input').value = '';
+            }
+          } else if (!silent) {
+            $('url-input').focus();
+            toast('Clipboard has no YouTube link', 'warn');
+          }
+        } catch {
+          if (!silent) {
+            $('url-input').focus();
+            toast('Clipboard blocked — long-press the box below and Paste', 'warn');
+          }
+        }
+      }
+
+      function checkIncomingRedirectParams() {
+        const params = new URLSearchParams(window.location.search);
+        const candidates = [
+          params.get('url'),
+          params.get('v'),
+          params.get('text'),
+          params.get('link'),
+          window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : '',
+        ];
+        for (const c of candidates) {
+          if (!c) continue;
+          const yt = extractYouTubeInfo(c);
+          if (yt) {
+            openVideo({ id: yt.id, start: yt.start, subject: 'Physics' });
+            return true;
+          }
+        }
+        return false;
+      }
+
+      // Timer
+      function formatClock(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+      }
+
+      function renderTimer() {
+        $('timer-display').textContent = formatClock(timerSeconds);
+        $('timer-mode-btn').textContent = timerMode === 'focus' ? 'Focus' : 'Break';
+        $('timer-toggle-btn').innerHTML = timerInterval
+          ? '<i data-lucide="pause" class="w-3.5 h-3.5"></i>'
+          : '<i data-lucide="play" class="w-3.5 h-3.5"></i>';
+        refreshIcons();
+      }
+
+      function toggleTimer() {
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        } else {
+          timerInterval = setInterval(() => {
+            if (timerSeconds > 0) {
+              timerSeconds -= 1;
+              if (timerMode === 'focus') elapsedFocus += 1;
+              $('timer-display').textContent = formatClock(timerSeconds);
+            } else {
+              clearInterval(timerInterval);
+              timerInterval = null;
+              toast(timerMode === 'focus' ? 'Focus session complete! Take a 5-min break.' : 'Break over! Back to study.');
+              timerMode = timerMode === 'focus' ? 'break' : 'focus';
+              timerSeconds = timerMode === 'focus' ? 25 * 60 : 5 * 60;
+              renderTimer();
+            }
+          }, 1000);
+        }
+        renderTimer();
+      }
+
+      function resetTimer() {
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+        timerSeconds = timerMode === 'focus' ? 25 * 60 : 5 * 60;
+        renderTimer();
+      }
+
+      // Event bindings
+      $('theme-toggle').addEventListener('click', () => {
+        state.theme = state.theme === 'dark' ? 'light' : 'dark';
+        applyTheme();
+        saveState();
+      });
+
+      $('btn-logo').addEventListener('click', () => switchTab('launch'));
+      $('tab-launch').addEventListener('click', () => switchTab('launch'));
+      $('tab-player').addEventListener('click', () => switchTab('player'));
+      $('tab-saved').addEventListener('click', () => switchTab('saved'));
+      $('btn-empty-back').addEventListener('click', () => switchTab('launch'));
+      $('btn-scan-another').addEventListener('click', () => switchTab('launch'));
+
+      const dropZone = $('qr-drop-zone');
+      ['dragenter', 'dragover'].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.add('ring-4', 'ring-forest-500/40');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evt) => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('ring-4', 'ring-forest-500/40');
+        });
+      });
+      dropZone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) scanUploadedFile(file);
+      });
+
+      $('qr-photo-input').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) scanUploadedFile(file);
+        e.target.value = '';
+      });
+      $('qr-gallery-input').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) scanUploadedFile(file);
+        e.target.value = '';
+      });
+
+      $('btn-close-non-yt').addEventListener('click', () => $('non-yt-box').classList.add('hidden'));
+      $('btn-copy-non-yt').addEventListener('click', () => copyText(lastNonYtRaw, 'Copied QR text'));
+
+      $('btn-paste-and-play').addEventListener('click', () => readClipboardAndPlay(false));
+
+      $('btn-banner-play').addEventListener('click', () => {
+        if (pendingClipboardYt) {
+          openVideo({ id: pendingClipboardYt.id, start: pendingClipboardYt.start, subject: $('subject-input').value || 'Physics' });
+          pendingClipboardYt = null;
+        }
+      });
+
+      $('btn-banner-dismiss').addEventListener('click', () => {
+        if (pendingClipboardYt) lastDismissedId = pendingClipboardYt.id;
+        pendingClipboardYt = null;
+        $('clipboard-banner').classList.add('hidden');
+      });
+
+      $('auto-catch-toggle').checked = state.autoCatch !== false;
+      $('auto-catch-toggle').addEventListener('change', (e) => {
+        state.autoCatch = !!e.target.checked;
+        saveState();
+      });
+
+      window.addEventListener('focus', () => {
+        if (state.autoCatch) readClipboardAndPlay(true);
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && state.autoCatch) {
+          readClipboardAndPlay(true);
+        }
+      });
+
+      $('manual-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const raw = $('url-input').value.trim();
+        const yt = extractYouTubeInfo(raw);
+        if (!yt) {
+          toast('Paste a valid YouTube link or 11-character Video ID', 'error');
+          return;
+        }
+        openVideo({
+          id: yt.id,
+          start: yt.start,
+          title: $('label-input').value.trim(),
+          subject: $('subject-input').value || 'Physics',
+        });
+        $('url-input').value = '';
+        $('label-input').value = '';
+      });
+
+      $('url-input').addEventListener('paste', (e) => {
+        const pasted = (e.clipboardData && e.clipboardData.getData('text')) || '';
+        const yt = extractYouTubeInfo(pasted);
+        if (yt) {
+          e.preventDefault();
+          openVideo({
+            id: yt.id,
+            start: yt.start,
+            title: $('label-input').value.trim(),
+            subject: $('subject-input').value || 'Physics',
+          });
+          $('url-input').value = '';
+          $('label-input').value = '';
+        }
+      });
+
+      $('open-mode-embed').addEventListener('click', () => {
+        state.openMode = 'embed';
+        saveState();
+        renderOpenModeButtons();
+      });
+      $('open-mode-direct').addEventListener('click', () => {
+        state.openMode = 'direct';
+        saveState();
+        renderOpenModeButtons();
+      });
+
+      // Player controls
+      $('active-title').addEventListener('input', updateCurrentMeta);
+      $('active-subject').addEventListener('change', updateCurrentMeta);
+      $('notes-area').addEventListener('input', () => {
+        $('notes-status').textContent = 'Saving...';
+        updateCurrentMeta();
+      });
+
+      $('btn-theater').addEventListener('click', () => {
+        state.theater = !state.theater;
+        saveState();
+        renderPlayer();
+      });
+
+      $('btn-toggle-shield').addEventListener('click', () => $('focus-shield').classList.toggle('hidden'));
+      $('btn-shield-hide').addEventListener('click', () => $('focus-shield').classList.add('hidden'));
+      $('btn-shield-next').addEventListener('click', () => switchTab('launch'));
+      $('btn-shield-replay').addEventListener('click', () => {
+        if (!state.currentVideo) return;
+        const iframe = $('yt-iframe');
+        const url = getEmbedUrl(state.currentVideo.id, 0, 1);
+        iframe.src = url;
+        iframe.dataset.loadedSrc = url;
+        $('focus-shield').classList.add('hidden');
+      });
+
+      $('btn-embed-host').addEventListener('click', () => {
+        state.embedHost = state.embedHost === 'standard' ? 'nocookie' : 'standard';
+        saveState();
+        renderPlayer();
+        toast(state.embedHost === 'standard' ? 'Switched to Standard embed' : 'Switched to No-Cookie embed');
+      });
+
+      $('btn-copy-url').addEventListener('click', () => {
+        if (!state.currentVideo) return;
+        copyText(getEmbedUrl(state.currentVideo.id, state.currentVideo.start, 0), 'Copied clean video URL');
+      });
+
+      $('btn-stamp').addEventListener('click', () => {
+        const ta = $('notes-area');
+        const sep = ta.value && !ta.value.endsWith('\n') ? '\n' : '';
+        ta.value += `${sep}[${formatClock(elapsedFocus)}] `;
+        ta.focus();
+        updateCurrentMeta();
+      });
+
+      $('btn-copy-notes').addEventListener('click', () => {
+        const txt = $('notes-area').value.trim();
+        if (!txt) return toast('No notes yet', 'warn');
+        copyText(txt, 'Notes copied');
+      });
+
+      $('btn-export-notes').addEventListener('click', () => {
+        if (!state.currentVideo) return;
+        const txt = $('notes-area').value.trim();
+        if (!txt) return toast('Write some notes first', 'warn');
+        const md = `# ${state.currentVideo.title}\n- **Subject:** ${state.currentVideo.subject}\n- **Video ID:** ${state.currentVideo.id}\n\n## Notes\n${txt}\n`;
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(state.currentVideo.title || state.currentVideo.id).replace(/[^a-z0-9-_]+/gi, '_').slice(0, 40)}_notes.md`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast('Exported Markdown notes');
+      });
+
+      // Saved filters
+      $('saved-search').addEventListener('input', renderSaved);
+      $('saved-filter').addEventListener('change', renderSaved);
+      $('btn-clear-saved').addEventListener('click', () => {
+        if (state.history.length === 0) return;
+        state.history = [];
+        state.currentVideo = null;
+        saveState();
+        updateSavedBadge();
+        renderSaved();
+        toast('Cleared saved solutions');
+      });
+
+      // Timer controls
+      $('timer-toggle-btn').addEventListener('click', toggleTimer);
+      $('timer-reset-btn').addEventListener('click', resetTimer);
+      $('timer-mode-btn').addEventListener('click', () => {
+        timerMode = timerMode === 'focus' ? 'break' : 'focus';
+        resetTimer();
+      });
+
+      // Engine badge detection
+      if ('BarcodeDetector' in window) {
+        $('engine-badge-text').textContent = 'Google Barcode Engine Active';
+      } else {
+        $('engine-badge-text').textContent = 'ZXing Scanner Engine';
+      }
+
+      // Init
+      applyTheme();
+      renderOpenModeButtons();
+      updateSavedBadge();
+      renderTimer();
+      if (!checkIncomingRedirectParams()) {
+        switchTab('launch');
+      }
+    })();
+  </script>
+</body>
+</html>
